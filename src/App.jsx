@@ -107,6 +107,9 @@ export default function App() {
           setCrimsonArriving(true);
           openBookRef.current = null;
           setOpenBook(null);
+          // A lingering revelation beat would overlap the arrival title card.
+          mysteryRef.current = null;
+          setMystery(null);
         },
         onCrimsonReveal() {
           getAudio()?.crimsonReveal();

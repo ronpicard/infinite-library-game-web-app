@@ -700,7 +700,28 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
         p.mesh.material.opacity = 0.22 + 0.18 * (0.5 + 0.5 * Math.sin(elapsed + p.phase));
       }
 
+      // Embers spiral up through the sealed chamber.
+      if (h.embers) {
+        const epos = h.embers.points.geometry.attributes.position;
+        for (let i = 0; i < h.embers.data.length; i++) {
+          const ed = h.embers.data[i];
+          const y = (ed.y + elapsed * ed.speed) % ROOM_HEIGHT;
+          const a = ed.angle + elapsed * 0.15 + Math.sin(elapsed * ed.drift + ed.phase) * 0.3;
+          epos.array[i * 3] = Math.cos(a) * ed.radius;
+          epos.array[i * 3 + 1] = y + 0.12;
+          epos.array[i * 3 + 2] = Math.sin(a) * ed.radius;
+        }
+        epos.needsUpdate = true;
+        h.embers.points.material.opacity = 0.55 + 0.2 * Math.sin(elapsed * 2.1);
+      }
+
       if (h.crimsonBook) {
+        // The warding halo revolves with the book and rises with it once taken.
+        if (h.bookRing) {
+          // The upright halo turns about the book with a slight lean.
+          h.bookRing.rotation.set(0.12 * Math.sin(elapsed * 0.5), elapsed * 0.7, 0);
+          h.bookRing.position.y = h.crimsonBook.position.y;
+        }
         if (wonAt !== null) {
           // The book ascends once taken.
           const t = Math.min(elapsed - wonAt, 2.2);

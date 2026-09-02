@@ -198,11 +198,16 @@ const mats = {
     roughness: 0.5,
     metalness: 0.55,
   }),
-  pedestal: new THREE.MeshStandardMaterial({ color: 0x2a1214, roughness: 0.6 }),
+  pedestal: new THREE.MeshStandardMaterial({
+    color: 0x3a161c,
+    emissive: 0x30080e,
+    emissiveIntensity: 1.1,
+    roughness: 0.6,
+  }),
   crimsonBook: new THREE.MeshStandardMaterial({
     color: 0x1a0204,
     emissive: 0xff1626,
-    emissiveIntensity: 2.6,
+    emissiveIntensity: 1.2,
     roughness: 0.4,
   }),
   crimsonSpines: new THREE.MeshStandardMaterial({ color: 0x1a0608, roughness: 0.95 }),
@@ -868,6 +873,10 @@ function buildFloatingPages(rng, count) {
 }
 
 const innerRuneGeo = new THREE.RingGeometry(RAIL_RADIUS + 0.15, RAIL_RADIUS + 0.55, 36, 1);
+const bookRingGeo = new THREE.RingGeometry(0.72, 1.1, 48, 1);
+const bookRingMat = runeRingMatCrimson.clone();
+bookRingMat.opacity = 0.78;
+bookRingMat.side = THREE.DoubleSide;
 const orbGeo = new THREE.SphereGeometry(0.08, 8, 6);
 const orbMat = new THREE.MeshBasicMaterial({
   color: 0xffc98a,
@@ -891,6 +900,37 @@ const dustTexture = (() => {
   g.fillRect(0, 0, size, size);
   return new THREE.CanvasTexture(cv);
 })();
+
+/** Embers rising through the sealed chamber, spiraling gently as they climb. */
+function buildEmbers(rng) {
+  const count = 56;
+  const positions = new Float32Array(count * 3);
+  const data = [];
+  for (let i = 0; i < count; i++) {
+    data.push({
+      angle: rng() * Math.PI * 2,
+      radius: 0.45 + rng() * 3.4,
+      y: rng() * ROOM_HEIGHT,
+      speed: 0.22 + rng() * 0.5,
+      drift: 0.25 + rng() * 0.5,
+      phase: rng() * Math.PI * 2,
+    });
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({
+    map: dustTexture,
+    color: 0xff6a30,
+    size: 0.09,
+    transparent: true,
+    opacity: 0.7,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  return { points, data };
+}
 
 function buildDust(rng, count) {
   const positions = new Float32Array(count * 3);
@@ -1195,6 +1235,8 @@ export function buildRoom(roomData, { crimson = false } = {}) {
 
   let crimsonBook = null;
   let ember = null;
+  let embers = null;
+  let bookRing = null;
   const halos = [];
   let light;
   if (crimson) {
@@ -1205,6 +1247,12 @@ export function buildRoom(roomData, { crimson = false } = {}) {
     crimsonBook.position.y = 1.22;
     crimsonBook.rotation.y = 0.6;
     group.add(crimsonBook);
+    // An upright warding halo revolving around the book itself.
+    bookRing = new THREE.Mesh(bookRingGeo, bookRingMat);
+    bookRing.position.y = 1.22;
+    group.add(bookRing);
+    embers = buildEmbers(rng);
+    group.add(embers.points);
     for (const [sx, sz] of def.lampSpots) {
       const lamp = new THREE.Mesh(lampSphere, sm.lamp);
       lamp.position.set(sx, ROOM_HEIGHT - 0.55, sz);
@@ -1294,6 +1342,8 @@ export function buildRoom(roomData, { crimson = false } = {}) {
     halos,
     light,
     ember,
+    embers,
+    bookRing,
     baseIntensity: light.intensity,
     crimsonBook,
     data: roomData,
@@ -1310,6 +1360,10 @@ export function buildRoom(roomData, { crimson = false } = {}) {
       if (sparkles) {
         sparkles.geometry.dispose();
         sparkles.material.dispose();
+      }
+      if (embers) {
+        embers.points.geometry.dispose();
+        embers.points.material.dispose();
       }
       sigilMat.dispose();
       wispMat.dispose();

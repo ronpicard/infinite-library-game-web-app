@@ -6,7 +6,9 @@
   --gold-dim: #8a744d;
   --crimson: #b32e39;
   --bg: #0a0704;
-  font-family: 'EB Garamond', Georgia, 'Times New Roman', serif;
+  --font-serif: 'EB Garamond', Georgia, 'Times New Roman', serif;
+  --font-display: 'EB Garamond', Georgia, 'Times New Roman', serif;
+  font-family: var(--font-serif);
 }
 
 * {
@@ -555,6 +557,21 @@ button {
   padding: 2.2rem 1.6rem;
 }
 
+/* Soft scrim behind the text so lines stay readable over bright rooms. */
+.mystery-cutscene-inner::before {
+  content: '';
+  position: absolute;
+  inset: -30% -45%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(6, 3, 2, 0.55) 0%,
+    rgba(6, 3, 2, 0.3) 55%,
+    transparent 75%
+  );
+  pointer-events: none;
+  z-index: -1;
+}
+
 .mystery-cutscene-eyebrow {
   font-variant: small-caps;
   letter-spacing: 0.28em;
@@ -646,12 +663,106 @@ button {
   animation: crimsonInHoldOut 3.6s ease forwards;
 }
 
+/* Edge vignette that closes in as the chamber seals. */
+.crimson-arrival-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 36%,
+    rgba(26, 3, 5, 0.5) 76%,
+    rgba(12, 0, 2, 0.88) 100%
+  );
+}
+
+/* Brief red bloom synced to the moment the chamber transforms (~39%, the
+   engine's 1.4s lock inside the 3.6s beat). */
+.crimson-arrival-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 130, 95, 0.5) 0%,
+    rgba(255, 45, 45, 0.16) 55%,
+    transparent 100%
+  );
+  opacity: 0;
+  animation: crimsonFlash 3.6s linear forwards;
+}
+
+@keyframes crimsonFlash {
+  0%,
+  36% {
+    opacity: 0;
+  }
+  41% {
+    opacity: 1;
+  }
+  62%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Letterbox bars slide in for the beat and withdraw as it ends. */
+.crimson-arrival-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9vh;
+  background: #050102;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.8);
+}
+
+.crimson-arrival-bar-top {
+  top: 0;
+  transform: translateY(-101%);
+  animation: crimsonBarTop 3.6s ease forwards;
+}
+
+.crimson-arrival-bar-bottom {
+  bottom: 0;
+  transform: translateY(101%);
+  animation: crimsonBarBottom 3.6s ease forwards;
+}
+
+@keyframes crimsonBarTop {
+  0% {
+    transform: translateY(-101%);
+  }
+  16%,
+  80% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-101%);
+  }
+}
+
+@keyframes crimsonBarBottom {
+  0% {
+    transform: translateY(101%);
+  }
+  16%,
+  80% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(101%);
+  }
+}
+
 .crimson-arrival-inner {
   position: relative;
   text-align: center;
   max-width: 28rem;
   padding: 2rem;
   animation: crimsonRise 1.2s ease forwards;
+}
+
+.crimson-arrival-rule {
+  width: 9rem;
+  margin: 0 auto 1rem;
 }
 
 .crimson-arrival-eyebrow {
