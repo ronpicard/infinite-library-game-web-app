@@ -7,9 +7,7 @@ import {
   axialToWorld,
   worldToAxial,
   roomKey,
-  neighbor,
   dirBetween,
-  dirUnitVector,
   ROOM_HEIGHT,
 } from '../world/hex.js';
 import { getRoomData } from '../world/room-data.js';
@@ -27,12 +25,25 @@ import {
   crimsonLightMultiplier,
   crimsonRevealT,
   crimsonRoomScale,
+  crimsonFogBlend,
   crimsonRuneSpin,
+  crimsonShouldPrebuild,
   crimsonShouldTransform,
   crimsonTransitionU,
   isLookFrozen,
 } from './cinematic.js';
 import { clampHexFloor, RAIL_RADIUS } from './floor-clamp.js';
+import {
+  WALK_SPEED,
+  advanceStride,
+  clampPitch,
+  facingDirection,
+  isTap,
+  moveIntent,
+  moveSpeed,
+  stepDisplacement,
+} from './movement.js';
+import { sameHover, splitBuildWork, wantedRoomKeys } from './streaming.js';
 import {
   EXPOSURE_FOLLOW,
   LIGHT_FOLLOW,
@@ -45,10 +56,7 @@ import {
 
 const EYE_HEIGHT = 1.65;
 const PLAYER_RADIUS = 0.32;
-const WALK_SPEED = 3.1;
-const SPRINT_SPEED = 5.0;
 const INTERACT_RANGE = 3.4;
-const STEP_LENGTH = 1.25; // meters walked per footstep sound
 const TOUCH_LOOK_SENSITIVITY = 0.0052;
 const CRIMSON_FOG = new THREE.Color(0x401820);
 const BASE_FOG = new THREE.Color(0x0a0704);
@@ -117,63 +125,67 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
   const forward = new THREE.Vector3();
 
   // ------------------------------------------------------------- rooms
+  // Building or disposing a whole gallery in one frame causes a visible
+  // hitch, so both are staggered: the room the player stands in builds
+  // immediately, everything else drains one item per frame in animate().
+  const buildQueue = []; // keys still to build (refreshed on every room change)
+  const disposeQueue = []; // retired handles awaiting dispose()
+
+  function buildRoomNow(key) {
+    const [rq, rr] = key.split(',').map(Number);
+    const handle = buildRoom(getRoomData(rq, rr), { crimson: key === crimsonKey });
+    handle.light.intensity = handle.baseIntensity * (key === currentKey ? 1 : NEIGHBOR_LIGHT);
+    scene.add(handle.group);
+    rooms.set(key, handle);
+  }
+
+  function retireRoom(key, handle) {
+    scene.remove(handle.group);
+    disposeQueue.push(handle);
+    rooms.delete(key);
+  }
+
   function ensureRooms(q, r) {
-    const wanted = new Set();
-    if (crimsonKey || crimsonTransition) {
-      wanted.add(crimsonKey || crimsonTransition.key);
-    } else {
-      wanted.add(roomKey(q, r));
-      for (let d = 0; d < 6; d++) {
-        const n = neighbor(q, r, d);
-        wanted.add(roomKey(n.q, n.r));
-      }
-    }
+    const wanted = wantedRoomKeys(q, r, crimsonKey || crimsonTransition?.key);
     for (const [key, handle] of rooms) {
-      if (!wanted.has(key)) {
-        scene.remove(handle.group);
-        handle.dispose();
-        rooms.delete(key);
-      }
+      if (!wanted.has(key)) retireRoom(key, handle);
     }
-    for (const key of wanted) {
-      if (!rooms.has(key)) {
-        const [rq, rr] = key.split(',').map(Number);
-        const handle = buildRoom(getRoomData(rq, rr), { crimson: key === crimsonKey });
-        const here = key === currentKey;
-        handle.light.intensity = handle.baseIntensity * (here ? 1 : NEIGHBOR_LIGHT);
-        scene.add(handle.group);
-        rooms.set(key, handle);
-      }
-    }
+    const work = splitBuildWork(wanted, rooms, roomKey(q, r));
+    for (const key of work.now) buildRoomNow(key);
+    buildQueue.length = 0;
+    buildQueue.push(...work.later);
   }
 
   function rebuildAsCrimson(key) {
     crimsonKey = key;
     const old = rooms.get(key);
-    if (old) {
-      scene.remove(old.group);
-      old.dispose();
-      rooms.delete(key);
+    if (old) retireRoom(key, old);
+    let handle = crimsonTransition?.pending ?? null;
+    if (handle) {
+      crimsonTransition.pending = null;
+    } else {
+      const [rq, rr] = key.split(',').map(Number);
+      handle = buildRoom(getRoomData(rq, rr), { crimson: true });
     }
-    const [rq, rr] = key.split(',').map(Number);
-    const handle = buildRoom(getRoomData(rq, rr), { crimson: true });
     scene.add(handle.group);
+    // The pending group was built detached; make its world matrices current
+    // so the first revealed frame cannot cull or misplace anything.
+    handle.group.updateMatrixWorld(true);
     rooms.set(key, handle);
   }
 
   function sealToSingleRoom(key) {
+    buildQueue.length = 0;
     for (const [k, handle] of rooms) {
-      if (k !== key) {
-        scene.remove(handle.group);
-        handle.dispose();
-        rooms.delete(k);
-      }
+      if (k !== key) retireRoom(k, handle);
     }
   }
 
   function startCrimsonTransition(key) {
-    crimsonTransition = { key, elapsed: 0, transformed: false };
-    sealToSingleRoom(key);
+    // The neighbors are not sealed away yet: the lock phase first swells the
+    // fog until the doorways are swallowed, then the swap removes them unseen.
+    crimsonTransition = { key, elapsed: 0, transformed: false, prebuilt: false, pending: null };
+    buildQueue.length = 0;
     callbacks.onCrimsonTransitionStart?.();
   }
 
@@ -181,17 +193,28 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
     if (!crimsonTransition) return;
     crimsonTransition.elapsed += dt;
     const t = crimsonTransition.elapsed;
-    const u = crimsonTransitionU(t);
     const revealT = crimsonRevealT(t);
 
-    tmpColor.copy(BASE_FOG).lerp(CRIMSON_FOG, u);
+    tmpColor.copy(BASE_FOG).lerp(CRIMSON_FOG, crimsonFogBlend(t));
     scene.fog.color.copy(tmpColor);
     scene.background.copy(tmpColor);
-    const targetDensity = crimsonFogDensity(u);
+    const targetDensity = crimsonFogDensity(t);
     scene.fog.density = follow(scene.fog.density, targetDensity, dt, 5);
+
+    if (crimsonShouldPrebuild(t, crimsonTransition.prebuilt)) {
+      // Build the crimson room off-screen mid-lock, while the gallery dims,
+      // so the reveal swap is a cheap group exchange instead of a hitch.
+      // Deliberately no renderer.compile() here: precompiling a detached
+      // group against a transient light state left renderer state wrong for
+      // the first revealed frames (upper geometry rendered black).
+      crimsonTransition.prebuilt = true;
+      const [rq, rr] = crimsonTransition.key.split(',').map(Number);
+      crimsonTransition.pending = buildRoom(getRoomData(rq, rr), { crimson: true });
+    }
 
     if (crimsonShouldTransform(t, crimsonTransition.transformed)) {
       crimsonTransition.transformed = true;
+      sealToSingleRoom(crimsonTransition.key);
       rebuildAsCrimson(crimsonTransition.key);
       callbacks.onCrimsonReveal?.();
     }
@@ -257,8 +280,7 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
   function onMouseMove(e) {
     if (!locked || isLookFrozen(paused, crimsonTransition)) return;
     yaw -= e.movementX * 0.0021;
-    pitch -= e.movementY * 0.0021;
-    pitch = Math.max(-1.45, Math.min(1.45, pitch));
+    pitch = clampPitch(pitch - e.movementY * 0.0021);
   }
 
   function onKeyDown(e) {
@@ -306,8 +328,7 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
     for (const t of e.changedTouches) {
       if (t.identifier !== lookTouchId) continue;
       yaw -= (t.clientX - lastTouchX) * TOUCH_LOOK_SENSITIVITY;
-      pitch -= (t.clientY - lastTouchY) * TOUCH_LOOK_SENSITIVITY;
-      pitch = Math.max(-1.45, Math.min(1.45, pitch));
+      pitch = clampPitch(pitch - (t.clientY - lastTouchY) * TOUCH_LOOK_SENSITIVITY);
       lastTouchX = t.clientX;
       lastTouchY = t.clientY;
     }
@@ -318,9 +339,11 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
     for (const t of e.changedTouches) {
       if (t.identifier !== lookTouchId) continue;
       lookTouchId = null;
-      const wasTap =
-        performance.now() - touchStartTime < 350 &&
-        Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) < 12;
+      const wasTap = isTap(
+        performance.now() - touchStartTime,
+        t.clientX - touchStartX,
+        t.clientY - touchStartY
+      );
       if (wasTap && !isLookFrozen(paused, crimsonTransition) && hovered) {
         callbacks.onOpenBook(hovered);
       }
@@ -375,36 +398,22 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
 
   function updateMovement(dt) {
     if (!inputActive()) return;
-    let mx = 0;
-    let mz = 0;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) mz += 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) mz -= 1;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
-    if (touchMode && mx === 0 && mz === 0) {
-      mx = touchMove.x;
-      mz = touchMove.z;
-    }
+    const { mx, mz } = moveIntent(keys, touchMode, touchMove);
     if (mx === 0 && mz === 0) return;
-    const len = Math.max(1, Math.hypot(mx, mz));
-    const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? SPRINT_SPEED : WALK_SPEED;
-    const sin = Math.sin(yaw);
-    const cos = Math.cos(yaw);
-    // Ground-plane forward is (-sin yaw, -cos yaw); right is (cos yaw, -sin yaw).
+    const speed = moveSpeed(keys);
     const prevX = player.x;
     const prevZ = player.z;
-    player.x += ((-sin * mz + cos * mx) / len) * speed * dt;
-    player.z += ((-cos * mz - sin * mx) / len) * speed * dt;
+    const { dx, dz } = stepDisplacement(yaw, mx, mz, speed, dt);
+    player.x += dx;
+    player.z += dz;
 
     const axial = worldToAxial(player.x, player.z);
     collide(player, axial.q, axial.r);
 
     const moved = Math.hypot(player.x - prevX, player.z - prevZ);
-    stepAccum += moved;
-    if (stepAccum >= STEP_LENGTH) {
-      stepAccum = 0;
-      callbacks.onFootstep();
-    }
+    const stride = advanceStride(stepAccum, moved);
+    stepAccum = stride.accum;
+    if (stride.stepped) callbacks.onFootstep();
     // Gentle head bob while actually moving.
     if (moved > 0.0005) {
       bobPhase += dt * (speed > WALK_SPEED ? 9.5 : 7);
@@ -470,29 +479,11 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
         }
       }
     }
-    const same =
-      (next === null && hovered === null) ||
-      (next &&
-        hovered &&
-        next.crimson === hovered.crimson &&
-        next.room === hovered.room &&
-        next.markedInstance === hovered.markedInstance);
-    if (!same) setHoverHighlight(next);
+    if (!sameHover(next, hovered)) setHoverHighlight(next);
   }
 
   function updateFacing() {
-    const fx = -Math.sin(yaw);
-    const fz = -Math.cos(yaw);
-    let best = -1;
-    let bestDot = -Infinity;
-    for (let d = 0; d < 6; d++) {
-      const n = dirUnitVector(d);
-      const dot = fx * n.x + fz * n.z;
-      if (dot > bestDot) {
-        bestDot = dot;
-        best = d;
-      }
-    }
+    const best = facingDirection(yaw);
     if (best !== facingDir) {
       facingDir = best;
       callbacks.onFacing(best);
@@ -500,13 +491,17 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
   }
 
   // ------------------------------------------------------------- loop
-  const clock = new THREE.Clock();
+  const timer = new THREE.Timer();
+  timer.connect(document); // Page Visibility API: no giant dt after tab-away
   let elapsed = 0;
 
-  function animate() {
+  function animate(frameTime) {
     if (disposed) return;
     requestAnimationFrame(animate);
-    const dt = Math.min(clock.getDelta(), 0.05);
+    // Vsync-aligned rAF timestamp gives steadier deltas than performance.now()
+    // sampled at callback execution (undefined on the first manual call is fine).
+    timer.update(frameTime);
+    const dt = Math.min(timer.getDelta(), 0.05);
     elapsed += dt;
 
     if (crimsonTransition) {
@@ -537,6 +532,15 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
 
     updateHover();
     updateFacing();
+
+    // Drain one item of deferred room work per frame: a build (never during
+    // the arrival cinematic, which owns the room set) or else a disposal.
+    if (buildQueue.length && !crimsonTransition) {
+      const pendingKey = buildQueue.shift();
+      if (!rooms.has(pendingKey)) buildRoomNow(pendingKey);
+    } else if (disposeQueue.length) {
+      disposeQueue.shift().dispose();
+    }
 
     lightBlend = advanceLightBlend(lightBlend, dt);
     exposureNow = follow(exposureNow, exposureTarget, dt, EXPOSURE_FOLLOW);
@@ -800,6 +804,7 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
     },
     dispose() {
       disposed = true;
+      timer.dispose();
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp);
@@ -817,6 +822,8 @@ export function createEngine(canvas, callbacks, { touchMode = false } = {}) {
         h.dispose();
       }
       rooms.clear();
+      while (disposeQueue.length) disposeQueue.pop().dispose();
+      crimsonTransition?.pending?.dispose();
       renderer.dispose();
     },
   };

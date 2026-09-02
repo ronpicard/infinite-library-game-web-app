@@ -3,6 +3,8 @@ import { HEX_INRADIUS } from '../world/hex.js';
 import { dirUnitVector } from '../world/hex.js';
 import { getRoomData } from '../world/room-data.js';
 import {
+  COLUMN_RADIUS,
+  COLUMN_RING_RADIUS,
   DOOR_INNER_FACE,
   DOOR_PASS_HALF,
   RAIL_RADIUS,
@@ -60,5 +62,18 @@ describe('clampHexFloor doorways', () => {
     const pos = clampPlayer(n.x * HEX_INRADIUS, n.z * HEX_INRADIUS, origin.doors);
     const got = pos.x * n.x + pos.z * n.z;
     expect(got).toBeLessThanOrEqual(HEX_INRADIUS - SHELF_WALL_INSET - PLAYER_RADIUS + 1e-6);
+  });
+
+  it('pushes the player off a column', () => {
+    // Room (0,2) leaves the corner by column k=1 open enough for the player
+    // to actually reach it, so the column clamp (not a wall) resolves here.
+    const room = getRoomData(0, 2);
+    const a = Math.PI / 3;
+    const cx = Math.cos(a) * COLUMN_RING_RADIUS;
+    const cz = Math.sin(a) * COLUMN_RING_RADIUS;
+    const pos = clampPlayer(cx - 0.5, cz - 0.35, room.doors);
+    const fromColumn = Math.hypot(pos.x - cx, pos.z - cz);
+    expect(fromColumn).toBeGreaterThanOrEqual(COLUMN_RADIUS + PLAYER_RADIUS - 1e-6);
+    expect(fromColumn).toBeLessThan(COLUMN_RADIUS + PLAYER_RADIUS + 0.25);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HEX_INRADIUS } from '../world/hex.js';
 import { dirUnitVector } from '../world/hex.js';
-import { doorFlowPull, flowBeingPose } from './flow-beings.js';
+import { doorFlowPull, flowBeingPose, updateFlowBeings } from './flow-beings.js';
 
 describe('doorFlowPull', () => {
   it('is strongest facing an open door and weakest opposite it', () => {
@@ -46,5 +46,36 @@ describe('flowBeingPose', () => {
         glow: expect.any(Number),
       })
     );
+  });
+});
+
+describe('updateFlowBeings', () => {
+  it('applies the pose to the group, wings, and glow', () => {
+    const set = {};
+    const b = {
+      phase: 0, speed: 0.25, lane: 3, height: 1.6, bob: 1.2,
+      group: {
+        position: { set: (x, y, z) => Object.assign(set, { x, y, z }) },
+        rotation: { y: 0 },
+      },
+      left: { rotation: { z: 0 } },
+      right: { rotation: { z: 0 } },
+      glow: {
+        material: { opacity: 0 },
+        scale: { setScalar: (v) => (set.glowScale = v) },
+      },
+    };
+    updateFlowBeings([b], 2.5, [0]);
+    const pose = flowBeingPose(2.5, b, [0]);
+    expect(set).toEqual({
+      x: pose.x,
+      y: pose.y,
+      z: pose.z,
+      glowScale: 0.16 + pose.glow * 0.14,
+    });
+    expect(b.group.rotation.y).toBe(pose.yaw);
+    expect(b.left.rotation.z).toBe(pose.flap);
+    expect(b.right.rotation.z).toBe(-pose.flap);
+    expect(b.glow.material.opacity).toBe(pose.glow);
   });
 });

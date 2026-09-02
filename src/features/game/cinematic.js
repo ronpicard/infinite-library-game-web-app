@@ -46,11 +46,49 @@ export function crimsonShouldTransform(elapsed, transformed, lock = CRIMSON_LOCK
 }
 
 /**
- * Fog density during the beat: ease from gallery default toward the sealed
- * chamber haze.
+ * Seconds into the lock when the crimson room is pre-built off-screen, so the
+ * reveal swap costs almost nothing. Must leave the seal frame alone (> 0) and
+ * finish well before the transform (< CRIMSON_LOCK) so shaders can compile.
  */
-export function crimsonFogDensity(u, base = 0.04, crimson = CRIMSON_FOG_DENSITY) {
-  return base + (crimson - base) * easeOutCubic(u);
+export const CRIMSON_PREBUILD = 0.5;
+
+/** When to pre-build the hidden crimson room during the lock. */
+export function crimsonShouldPrebuild(elapsed, prebuilt, at = CRIMSON_PREBUILD) {
+  return !prebuilt && elapsed >= at;
+}
+
+/**
+ * Fog density peak during the lock: thick enough that the neighboring
+ * galleries are already swallowed when the seal removes them at the swap.
+ */
+export const CRIMSON_LOCK_FOG = 0.085;
+
+/**
+ * Fog density during the beat: swell fast through the lock so the mist hides
+ * the doorways before the world is sealed, then part quickly through the
+ * reveal — once the chamber is sealed the walls hide the world, and lingering
+ * dense fog blacks out the far half of the room.
+ */
+export function crimsonFogDensity(
+  elapsed,
+  lock = CRIMSON_LOCK,
+  reveal = CRIMSON_REVEAL,
+  base = 0.04,
+  lockFog = CRIMSON_LOCK_FOG,
+  crimson = CRIMSON_FOG_DENSITY
+) {
+  if (elapsed < lock) return base + (lockFog - base) * easeOutCubic(elapsed / lock);
+  const revealT = crimsonRevealT(elapsed, lock, reveal);
+  return lockFog + (crimson - lockFog) * easeOutCubic(revealT);
+}
+
+/**
+ * Fog color blend during the beat: fully crimson by the end of the lock, so
+ * when the swap comes the dense mist reads as deep red — distant geometry
+ * must never fog toward the near-black gallery color mid-reveal.
+ */
+export function crimsonFogBlend(elapsed, lock = CRIMSON_LOCK) {
+  return easeInOutCubic(Math.min(1, elapsed / lock));
 }
 
 /**

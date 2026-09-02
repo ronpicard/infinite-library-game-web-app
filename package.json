@@ -1,5 +1,5 @@
 {
-  "name": "library-of-babel",
+  "name": "the-infinite-library",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "verify": "node scripts/verify-quest.mjs"
   },
@@ -23,7 +24,10 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.55.1",
+    "@testing-library/react": "^16.3.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "@vitest/coverage-v8": "^4.1.11",
+    "jsdom": "^30.0.1",
     "vite": "^8.1.3",
     "vitest": "^4.1.10"
   }

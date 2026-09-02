@@ -102,4 +102,27 @@ describe('updateRoomCats', () => {
     updateRoomCats(cats, 0.2, 1, room);
     expect(cat.x).toBeGreaterThan(startX);
   });
+
+  it('cycles through walk, sit, and meow while staying on the floor', () => {
+    const room = getRoomData(0, 0);
+    const cats = createRoomCats(room, mulberry32(7));
+    const cat = cats[0];
+    const states = new Set();
+    let meows = 0;
+    let minRadius = Infinity;
+    let maxRadius = 0;
+    for (let i = 0; i < 4000; i++) {
+      updateRoomCats(cats, 0.05, i * 0.05, room, () => {
+        meows += 1;
+      });
+      states.add(cat.state);
+      const radius = Math.hypot(cat.x, cat.z);
+      minRadius = Math.min(minRadius, radius);
+      maxRadius = Math.max(maxRadius, radius);
+    }
+    expect(states).toEqual(new Set(['walk', 'sit', 'meow']));
+    expect(meows).toBeGreaterThan(0);
+    expect(minRadius).toBeGreaterThanOrEqual(RAIL_RADIUS + CAT_RADIUS - 1e-6);
+    expect(maxRadius).toBeLessThan(HEX_INRADIUS);
+  });
 });

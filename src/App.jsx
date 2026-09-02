@@ -17,6 +17,7 @@ import TouchControls from './features/ui/TouchControls.jsx';
 import CrimsonArrival from './features/ui/CrimsonArrival.jsx';
 import MysteryCutscene from './features/ui/MysteryCutscene.jsx';
 import { initialPreviewState, parseLaunchFlags } from './features/ui/preview.js';
+import { loadSettings, numberSetting, saveSettings } from './lib/settings-store.js';
 
 // Primary input is touch when the pointer is coarse (phones/tablets).
 // ?touch forces it; ?preview= mounts an overlay for e2e.
@@ -26,6 +27,14 @@ const IS_TOUCH =
 const PREVIEW = initialPreviewState(LAUNCH.preview);
 
 const INITIAL_STATS = { rooms: 1, books: 0, fragments: 0 };
+
+// Settings persist across visits; junk in storage degrades to the defaults.
+const SAVED = loadSettings();
+const INITIAL_VOLUME = numberSetting(SAVED.volume, 0, 1, 0.7);
+const INITIAL_MUTED = SAVED.muted === true;
+const INITIAL_BRIGHTNESS = numberSetting(SAVED.brightness, 0.4, 1.8, DEFAULT_BRIGHTNESS);
+setAudioVolume(INITIAL_VOLUME);
+setAudioMuted(INITIAL_MUTED);
 
 export default function App() {
   const canvasRef = useRef(null);
@@ -48,9 +57,9 @@ export default function App() {
   const [locked, setLocked] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
-  const [volume, setVolume] = useState(0.7);
-  const [muted, setMuted] = useState(false);
-  const [brightness, setBrightness] = useState(DEFAULT_BRIGHTNESS);
+  const [volume, setVolume] = useState(INITIAL_VOLUME);
+  const [muted, setMuted] = useState(INITIAL_MUTED);
+  const [brightness, setBrightness] = useState(INITIAL_BRIGHTNESS);
   const winPendingRef = useRef(false);
   const crimsonArrivingRef = useRef(PREVIEW?.crimsonArriving ?? false);
   const [crimsonArriving, setCrimsonArriving] = useState(
@@ -249,16 +258,19 @@ export default function App() {
   const changeVolume = useCallback((v) => {
     setVolume(v);
     setAudioVolume(v);
+    saveSettings({ volume: v });
   }, []);
 
   const changeBrightness = useCallback((v) => {
     setBrightness(v);
     engineRef.current?.setBrightness(v);
+    saveSettings({ brightness: v });
   }, []);
 
   const toggleMute = useCallback(() => {
     setMuted((m) => {
       setAudioMuted(!m);
+      saveSettings({ muted: !m });
       return !m;
     });
   }, []);

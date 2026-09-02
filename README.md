@@ -62,6 +62,7 @@ npm install
 npx playwright install chromium   # once, for overlay/smoke tests
 npm run dev      # local dev server
 npm test         # unit tests (Vitest)
+npm run test:coverage # unit tests with coverage thresholds (as run in CI)
 npm run test:e2e # overlay + smoke tests (Playwright)
 npm run verify   # deterministic-world sanity checks (door symmetry, quest completability)
 npm run build    # production build in dist/

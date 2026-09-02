@@ -10,7 +10,9 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   retries: process.env.CI ? 2 : 0,
-  workers: 2,
+  // SwiftShader renders every frame on the CPU; two parallel pages starve
+  // each other's main threads on a laptop, so run serially outside CI.
+  workers: process.env.CI ? 2 : 1,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: BASE_URL,

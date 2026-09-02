@@ -76,6 +76,16 @@ describe('dirUnitVector', () => {
 });
 
 describe('worldToAxial', () => {
+  it('maps any world point to the nearest gallery center', () => {
+    for (let x = -12; x <= 12; x += 0.83) {
+      for (let z = -12; z <= 12; z += 0.79) {
+        const { q, r } = worldToAxial(x, z);
+        const center = axialToWorld(q, r);
+        expect(Math.hypot(x - center.x, z - center.z)).toBeLessThanOrEqual(HEX_RADIUS + 1e-9);
+      }
+    }
+  });
+
   it('maps a point inside the origin hex back to (0, 0)', () => {
     // === treats -0 and +0 as equal; toEqual distinguishes them, which is
     // a distinction the rest of the code never relies on.

@@ -4,6 +4,9 @@
 
 ### Added
 
+- Volume, mute, and brightness settings persist between visits.
+- A crimson-hexagon tab icon.
+
 - Library cats (one or two per gallery) that walk, sit, and meow; they are absent from the Crimson Hexagon.
 - Crimson Hexagon arrival: neighboring rooms despawn, a title overlay appears, and the lamps turn to embers.
 - Pause-menu brightness control.
@@ -21,6 +24,8 @@
 
 ### Fixed
 
+- The Crimson Hexagon arrival is smooth from its first frame: fog swells to swallow the doorways before the neighboring galleries are sealed away, and the crimson chamber is pre-built during the lock so the reveal no longer stutters.
+- Galleries stream in and out one step per frame, removing the hitch when crossing a doorway.
 - Marked volumes no longer lose their shared material when a neighboring gallery streams out.
 - Crimson arrival lamp pulse is no longer overwritten by the ambient flicker the same frame.
 - Touch look is frozen during the arrival cinematic, matching mouse look.

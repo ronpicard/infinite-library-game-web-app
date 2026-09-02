@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   CRIMSON_LOCK,
+  CRIMSON_LOCK_FOG,
+  CRIMSON_PREBUILD,
   CRIMSON_REVEAL,
   CRIMSON_TOTAL,
   cinematicOwnsAmbientLights,
   crimsonCameraSway,
   crimsonEmberIntensity,
+  crimsonFogBlend,
   crimsonFogDensity,
   crimsonLightMultiplier,
   crimsonRevealT,
   crimsonRoomScale,
   crimsonRuneSpin,
+  crimsonShouldPrebuild,
   crimsonShouldTransform,
   crimsonTransitionU,
   isLookFrozen,
@@ -72,9 +76,29 @@ describe('crimson arrival easing', () => {
     expect(crimsonLightMultiplier(CRIMSON_LOCK + CRIMSON_REVEAL * 0.5)).toBeGreaterThan(atLockEnd);
   });
 
-  it('eases fog density toward the sealed chamber', () => {
+  it('pre-builds the crimson room mid-lock, before the swap', () => {
+    expect(CRIMSON_PREBUILD).toBeGreaterThan(0);
+    expect(CRIMSON_PREBUILD).toBeLessThan(CRIMSON_LOCK);
+    expect(crimsonShouldPrebuild(CRIMSON_PREBUILD - 0.01, false)).toBe(false);
+    expect(crimsonShouldPrebuild(CRIMSON_PREBUILD, false)).toBe(true);
+    expect(crimsonShouldPrebuild(CRIMSON_PREBUILD, true)).toBe(false);
+  });
+
+  it('swells fog through the lock, then parts quickly after the swap', () => {
     expect(crimsonFogDensity(0)).toBeCloseTo(0.04, 5);
-    expect(crimsonFogDensity(1)).toBeCloseTo(0.028, 5);
+    expect(crimsonFogDensity(CRIMSON_LOCK * 0.5)).toBeGreaterThan(0.04);
+    expect(crimsonFogDensity(CRIMSON_LOCK)).toBeCloseTo(CRIMSON_LOCK_FOG, 5);
+    // The dense mist must not linger over the revealed chamber: below the
+    // gallery baseline by mid-reveal, at the chamber haze by the end.
+    expect(crimsonFogDensity(CRIMSON_LOCK + CRIMSON_REVEAL * 0.5)).toBeLessThan(0.04);
+    expect(crimsonFogDensity(CRIMSON_TOTAL)).toBeCloseTo(0.028, 5);
+  });
+
+  it('turns the fog fully crimson before the swap, never mid-reveal', () => {
+    expect(crimsonFogBlend(0)).toBe(0);
+    expect(crimsonFogBlend(CRIMSON_LOCK * 0.5)).toBeGreaterThan(0);
+    expect(crimsonFogBlend(CRIMSON_LOCK)).toBe(1);
+    expect(crimsonFogBlend(CRIMSON_TOTAL)).toBe(1);
   });
 
   it('settles room scale back to 1', () => {
